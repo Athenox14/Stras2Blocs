@@ -4,6 +4,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # zip 9 et ureq 3 : API cassante, migration du code nécessaire
+    ignore:
+      - dependency-name: zip
+        update-types: [version-update:semver-major]
+      - dependency-name: ureq
+        update-types: [version-update:semver-major]
     groups:
       cargo-minor-patch:
         update-types: [minor, patch]

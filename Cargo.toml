@@ -1,0 +1,27 @@
+[package]
+name = "strasbourg-schem"
+version = "1.0.0"
+edition = "2021"
+description = "Photomaillage 3D de Strasbourg -> schematic Minecraft 1:1, avec visualiseur"
+
+[dependencies]
+ureq = { version = "2", default-features = false, features = ["native-tls"] }
+native-tls = "0.2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+serde_json = "1"
+csv = "1"
+rayon = "1"
+wry = "0.57.1"
+tao = "0.37.2"
+ravif = "0.13.0"
+avif-decode = { version = "3.0.0", default-features = false }
+meshopt = "0.7.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

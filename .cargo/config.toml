@@ -1,0 +1,8 @@
+# .exe autonome : pas besoin du runtime Visual C++ sur la machine cible
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# meshopt (C++) : toujours le compilateur de Visual Studio, même si une variable CC globale en désigne un autre (ex. tcc de Python/Triton)
+[env]
+CC_x86_64_pc_windows_msvc = "cl.exe"
+CXX_x86_64_pc_windows_msvc = "cl.exe"

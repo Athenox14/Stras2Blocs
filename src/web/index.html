@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stras2blocks</title>
+<style>
+  /* Look Minecraft : panneau d'inventaire, boutons biseautés, cases, barre d'XP. Aucune ressource externe. */
+  :root {
+    --face: #c6c6c6; --hi: #fff; --lo: #555; --txt: #404040; --slot: #8b8b8b; --slot-lo: #373737;
+    --font: "Minecraft", "Lucida Console", "Consolas", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: #78a7ff; color: var(--txt); font: 700 14px/1.3 var(--font); overflow: hidden; position: relative; -webkit-font-smoothing: none; }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #view:active { cursor: grabbing; }
+
+  /* style Minecraft Java : fond de terre sombre (texture du jar, couleur de secours), texte blanc ombré, boutons gris */
+  .mc-panel { background-color: #2b2018; background-image: linear-gradient(rgba(0,0,0,.62), rgba(0,0,0,.62)), url(/api/mc/dirt.png); background-size: auto, 64px 64px; image-rendering: pixelated;
+    border: 2px solid #000; box-shadow: inset 0 0 0 2px rgba(255,255,255,.10); color: #fff; text-shadow: 2px 2px 0 #3f3f3f; }
+  input, button { text-shadow: none; }
+  .panel { position: absolute; top: 12px; left: 12px; width: 330px; max-width: calc(100% - 24px); max-height: calc(100% - 24px); overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  h1 { margin: 0; font-size: 20px; line-height: 1.1; }
+  .sub { margin: 3px 0 0; font-size: 12px; font-weight: 400; color: #5a5a5a; }
+  fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+  legend, .label { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #bdbdbd; padding: 0; margin-bottom: 3px; }
+  label.f { display: grid; gap: 4px; font-size: 13px; }
+  .val { font-weight: 400; }
+
+  /* champ de saisie : fond noir, liseré gris (zone de chat) */
+  input[type=text] { width: 100%; font: 700 13px var(--font); color: #fff; background: #000; border: 2px solid #a0a0a0; padding: 7px 8px; outline: none; }
+  input[type=text]:focus { border-color: #fff; }
+
+  /* curseur façon slider Minecraft */
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: #000; border: 2px solid #a0a0a0; margin: 0; padding: 0; cursor: pointer; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 22px; margin-top: -2px; background: #8b8b8b; border: 2px solid #000; box-shadow: inset 2px 2px 0 #c6c6c6, inset -2px -2px 0 #555; }
+  input[type=range]:hover::-webkit-slider-thumb { background: #8c92d8; }
+
+  /* bouton de menu */
+  button, .btn { appearance: none; font: 700 14px var(--font); color: #fff; text-shadow: 2px 2px 0 #3e3e3e; background: #707070; border: 2px solid #000; box-shadow: inset 2px 2px 0 #a8a8a8, inset -2px -2px 0 #3c3c3c; padding: 8px 10px; cursor: pointer; text-align: center; }
+  button:hover:not(:disabled) { background: #7a7fc4; color: #ffffa0; box-shadow: inset 2px 2px 0 #b4b8ee, inset -2px -2px 0 #424780; }
+  button:active:not(:disabled) { box-shadow: inset 2px 2px 0 #3c3c3c, inset -2px -2px 0 #a8a8a8; }
+  button:disabled { background: #3a3a3a; color: #909090; text-shadow: none; box-shadow: inset 2px 2px 0 #4c4c4c, inset -2px -2px 0 #2a2a2a; cursor: default; }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+  button.go { font-size: 16px; padding: 10px; } /* tous les boutons Java sont gris : pas de vert */
+  .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .presets button { padding: 5px 2px; font-size: 11px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  /* barre de chargement blanche, comme l'écran de chargement de Java */
+  .bar { height: 10px; background: #000; border: 2px solid #a0a0a0; padding: 0; }
+  .bar i { display: block; height: 100%; width: 0; background: #fff; transition: width .2s; }
+  #log { font: 400 11px/1.4 var(--font); color: #bdbdbd; max-height: 70px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
+  #err { color: #ff6060; font-size: 13px; }
+  .hint { font: 400 12px var(--font); color: #a0a0a0; margin: 0; word-break: break-all; }
+  #after { display: grid; gap: 8px; }
+  #after[hidden], #progress[hidden], #err[hidden], .hint[hidden] { display: none; }
+
+  #empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: #fff; text-shadow: 2px 2px 0 #3e3e3e; padding-left: 360px; pointer-events: none; font-size: 16px; }
+  #busy { position: absolute; inset: 0; display: none; place-content: center; background: rgba(0,0,0,.55); color: #fff; text-shadow: 2px 2px 0 #3e3e3e; }
+  #busy.on { display: grid; }
+
+  /* barre de comparaison schématique | réel */
+  #split { position: absolute; top: 0; bottom: 0; left: 50%; width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 0 2px #000; cursor: ew-resize; z-index: 5; touch-action: none; }
+  #split[hidden] { display: none; }
+  #split::before { content: ""; position: absolute; inset: 0 -14px; }
+  #split .knob { position: absolute; top: 50%; left: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; display: grid; place-content: center; color: #fff; text-shadow: 2px 2px 0 #3e3e3e; background: #707070; border: 2px solid #000; box-shadow: inset 2px 2px 0 #a8a8a8, inset -2px -2px 0 #3c3c3c; }
+  #split .tag { position: absolute; top: 12px; padding: 3px 8px; white-space: nowrap; color: #fff; text-shadow: 2px 2px 0 #3e3e3e; background: rgba(0,0,0,.65); border: 2px solid #000; font-size: 12px; pointer-events: none; }
+  #split .tag.l { right: 12px; } #split .tag.r { left: 12px; }
+
+  /* fenêtres (détails, infos) */
+  dialog { padding: 0; border: 0; background: none; color: #fff; max-width: calc(100% - 24px); }
+  dialog::backdrop { background: rgba(0,0,0,.65); }
+  .win { padding: 14px; width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 24px); display: flex; flex-direction: column; gap: 10px; }
+  .win header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .win h2 { margin: 0; font-size: 17px; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tabs button[aria-pressed=true] { background: #5a5a5a; box-shadow: inset 2px 2px 0 #3c3c3c, inset -2px -2px 0 #8a8a8a; color: #ffffa0; }
+  .tools { display: flex; gap: 6px; }
+  .tools input { flex: 1; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, 44px); gap: 0; overflow-y: auto; min-height: 120px; max-height: 52vh; padding: 2px; background: rgba(0,0,0,.55); border: 2px solid; border-color: #000 #4a4a4a #4a4a4a #000; align-content: start; }
+  .slot { position: relative; width: 44px; height: 44px; padding: 0; background: var(--slot); border: 2px solid; border-color: var(--slot-lo) #fff #fff var(--slot-lo); box-shadow: none; text-shadow: none; }
+  button.slot:hover:not(:disabled) { background: #a8a8d8; box-shadow: none; }
+  .slot img, .slot .sw { position: absolute; inset: 4px; width: 32px; height: 32px; image-rendering: pixelated; object-fit: cover; object-position: top; }
+  .slot .n { position: absolute; right: 2px; bottom: 0; font-size: 11px; color: #fff; text-shadow: 2px 2px 0 #3e3e3e; }
+  .slot.off img, .slot.off .sw { opacity: .3; filter: grayscale(1); }
+  .slot.off::after { content: "✕"; position: absolute; inset: 0; display: grid; place-content: center; color: #e02020; font-size: 26px; text-shadow: 2px 2px 0 #3e3e3e; }
+  #tip { min-height: 2.6em; font-size: 13px; }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 14px; }
+  dt { color: #a0a0a0; } dd { margin: 0; text-align: right; }
+  @media (max-width: 760px) { .panel { width: auto; right: 12px; max-height: 60%; } #empty { padding-left: 0; } }
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Rendu 3D de la zone"></canvas>
+<div id="split" hidden role="slider" aria-label="Comparer le schématique et le réel"><span class="tag l">Schématique</span><span class="tag r">Réel</span><div class="knob">◀▶</div></div>
+<div id="empty"><div>Mettez les coordonnées, le premier téléchargement peut prendre quelques minutes</div></div>
+<div id="busy"><div>Construction du rendu…</div></div>
+
+<aside class="panel mc-panel">
+  <form id="form" autocomplete="off">
+    <fieldset>
+      <legend>Zone</legend>
+      <label class="f">Coordonnées (latitude, longitude)<input id="coord" type="text" value="48.58187546289319, 7.750896303457934" placeholder="48.58187, 7.75089"></label>
+      <div class="presets" role="group" aria-label="Lieux">
+        <button type="button" data-c="48.58169, 7.75071">Cathédrale</button>
+        <button type="button" data-c="48.5836, 7.7455">Pl. Kléber</button>
+        <button type="button" data-c="48.57989, 7.73849">Ponts couverts</button>
+      </div>
+      <label class="f">Rayon : <span class="val"><span id="r-v">150</span> m (<span id="r-s">300</span> × <span id="r-s2">300</span> m)</span>
+        <input id="radius" type="range" min="40" max="400" step="10" value="150"></label>
+      <label class="f">Rotation : <span class="val"><span id="a-v">0</span>°</span>
+        <input id="angle" type="range" min="-90" max="90" step="0.5" value="0"></label>
+      <label class="f">Atténuation des ombres : <span class="val"><span id="s-v">50</span> %</span>
+        <input id="shade" type="range" min="0" max="100" step="5" value="50"></label>
+      <button class="go" id="go" type="submit">Générer</button>
+    </fieldset>
+  </form>
+
+  <div id="progress" hidden>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="val" id="ptxt" style="margin-top:6px"></div>
+    <div id="log"></div>
+  </div>
+  <div id="err" role="alert" hidden></div>
+
+  <section id="after" hidden>
+    <button id="dl" type="button">Enregistrer le .schem</button>
+    <p class="hint" id="saved" hidden></p>
+    <div class="two">
+      <button id="b-blocks" type="button">Détails des blocs</button>
+      <button id="b-info" type="button">Informations</button>
+    </div>
+  </section>
+</aside>
+
+<dialog id="dlg-blocks"><div class="win mc-panel">
+  <header><h2>Blocs du catalogue</h2><button type="button" data-close>Fermer</button></header>
+  <div class="tabs" role="group"><button type="button" id="t-used" aria-pressed="true">Utilisés dans la zone</button><button type="button" id="t-all" aria-pressed="false">Tout le catalogue</button></div>
+  <div class="tools"><input id="q" type="text" placeholder="Rechercher un bloc…"><button type="button" id="b-reset">Tout remettre</button></div>
+  <div class="grid" id="grid"></div>
+  <div id="tip">Clique sur un bloc pour le retirer du catalogue (✕) ou le remettre. Les blocs retirés ne seront plus posés à la prochaine génération.</div>
+  <button type="button" id="b-regen" class="go">Régénérer sans ces blocs</button>
+</div></dialog>
+
+<dialog id="dlg-info"><div class="win mc-panel" style="width:min(460px,calc(100vw - 24px))">
+  <header><h2>Informations</h2><button type="button" data-close>Fermer</button></header>
+  <dl>
+    <dt>Coordonnées</dt><dd id="i-coord">-</dd>
+    <dt>Rayon</dt><dd id="i-rad">-</dd>
+    <dt>Dimensions</dt><dd id="i-dim">-</dd>
+    <dt>Blocs posés</dt><dd id="i-blocks">-</dd>
+    <dt>Types de blocs</dt><dd id="i-types">-</dd>
+    <dt>Escaliers / dalles</dt><dd id="i-shapes">-</dd>
+    <dt>Tuiles</dt><dd id="i-tiles">-</dd>
+    <dt>Rognage</dt><dd id="i-crop">-</dd>
+  </dl>
+</div></dialog>
+
+<script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from '/OrbitControls.js';
+
+const $ = (id) => document.getElementById(id);
+const nf = new Intl.NumberFormat('fr-FR');
+const canvas = $('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.localClippingEnabled = true;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#78a7ff'); // ciel du monde principal
+const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 6000);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI / 2 - 0.02; controls.screenSpacePanning = false;
+function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+const st = { cat: null, atlas: null, meta: null, W: 0, H: 0, L: 0, vox: null, blockMesh: null, framed: false, compare: false, split: 0.5,
+  loaded: new Set(), applied: new Set(), tileGroups: [], texCache: new Map(), off: new Set(), appliedAngle: 0 };
+const sourceGroup = new THREE.Group(); scene.add(sourceGroup);
+
+/* ---------- formulaire ---------- */
+try { const s = JSON.parse(localStorage.getItem('sb-form') || 'null'); if (s) { if (s.coord) $('coord').value = s.coord; if (s.radius) $('radius').value = s.radius; if (s.angle) $('angle').value = s.angle; if (s.shade !== undefined) $('shade').value = s.shade; } } catch (e) {}
+function syncLabels() { $('s-v').textContent = $('shade').value; const r = +$('radius').value; $('r-v').textContent = r; $('r-s').textContent = 2 * r; $('r-s2').textContent = 2 * r; $('a-v').textContent = (+$('angle').value).toFixed(1).replace('.', ','); }
+syncLabels();
+$('radius').addEventListener('input', syncLabels);
+// rotation : le modèle réel tourne à l'affichage ; les blocs sont recalculés par l'application depuis son nuage de points (instantané)
+let grid = null, gridT = null, rotBusy = false, rotPending = false, aoT = null;
+async function rotateZone() {
+  while (rotPending) { // les valeurs des curseurs sont lues à l'envoi : la dernière demande l'emporte
+    rotPending = false; rotBusy = true;
+    try {
+      const r = await fetch('/api/rotate', { method: 'POST', body: JSON.stringify({ angle: +$('angle').value, shade: +$('shade').value / 100 }) });
+      if (r.ok) {
+        const meta = await r.json();
+        const buf = await (await fetch('/api/vox.bin')).arrayBuffer();
+        st.vox = null; st.vox = denseFromSparse(buf, meta.w * meta.h * meta.l);
+        Object.assign(st, { meta, W: meta.w, H: meta.h, L: meta.l }); st.appliedAngle = meta.angle;
+        rebuildBlocks(true); fillInfo(meta);
+      }
+    } catch (e) { console.error(e); }
+  }
+  rotBusy = false;
+  clearTimeout(aoT); aoT = setTimeout(() => { if (!rotBusy && st.meta) rebuildBlocks(false); }, 350); // une fois au repos : occlusion ambiante
+}
+$('angle').addEventListener('input', () => {
+  syncLabels();
+  sourceGroup.rotation.y = +$('angle').value * Math.PI / 180;
+  if (!st.meta) return;
+  rotPending = true; if (!rotBusy) rotateZone();
+  if (!grid) { const n = Math.ceil(Math.max(st.W, st.L) / 10) * 2; grid = new THREE.GridHelper(n * 10, n * 10, 0xffffff, 0xffffff); grid.material.transparent = true; grid.material.opacity = 0.35; grid.position.y = 0.2; scene.add(grid); }
+  clearTimeout(gridT); gridT = setTimeout(() => { scene.remove(grid); grid.geometry.dispose(); grid.material.dispose(); grid = null; }, 1500);
+});
+$('shade').addEventListener('input', () => { syncLabels(); if (!st.meta) return; rotPending = true; if (!rotBusy) rotateZone(); }); // ombres : même recalcul instantané
+document.querySelectorAll('.presets button').forEach((b) => b.addEventListener('click', () => { $('coord').value = b.dataset.c; }));
+const parseCoord = (s) => { const m = String(s).match(/-?\d+(?:\.\d+)?/g); return m && m.length === 2 ? m.map(Number) : null; };
+
+function resetScene() {
+  if (st.blockMesh) { scene.remove(st.blockMesh); st.blockMesh.geometry.dispose(); st.blockMesh = null; }
+  for (const g of st.tileGroups) if (g) disposeGroup(g);
+  Object.assign(st, { tileGroups: [], framed: false, compare: false, meta: null });
+  st.loaded.clear(); st.applied.clear(); st.texCache.clear();
+  $('split').hidden = true; $('after').hidden = true; $('saved').hidden = true;
+  st.appliedAngle = +$('angle').value; sourceGroup.rotation.y = st.appliedAngle * Math.PI / 180;
+}
+async function generate() {
+  const c = parseCoord($('coord').value);
+  if (!c) { showError('Colle les coordonnées sous la forme « 48.58187, 7.75089 ».'); return; }
+  try { localStorage.setItem('sb-form', JSON.stringify({ coord: $('coord').value, radius: $('radius').value, angle: $('angle').value, shade: $('shade').value })); } catch (e2) {}
+  $('err').hidden = true;
+  const r = await fetch('/api/generate', { method: 'POST', body: JSON.stringify({ lat: c[0], lon: c[1], radius: +$('radius').value, angle: +$('angle').value, shade: +$('shade').value / 100 }) });
+  if (!r.ok) { showError((await r.json()).error || 'Erreur'); return; }
+  resetScene(); $('go').disabled = true; $('progress').hidden = false; $('empty').style.display = 'none'; poll();
+}
+$('form').addEventListener('submit', (e) => { e.preventDefault(); generate(); });
+function showError(m) { $('err').textContent = m; $('err').hidden = false; $('go').disabled = false; }
+
+/* ---------- catalogue et textures de blocs (lues dans le jar Minecraft par l'application) ---------- */
+const TEX = { grass_block: ['grass_block_top', 'grass_block_side'] };
+const TINT = { oak_leaves: [0.28, 0.6, 0.12], grass_block_top: [0.55, 0.78, 0.35] }; // textures grises teintées par le biome
+const TS = 16;
+async function loadAtlas(meta) {
+  const files = meta.names.map((n, i) => { const b = n.split('[')[0]; return i ? (meta.tex?.[b] || TEX[b] || [b, b]) : null; });
+  const uniq = [...new Set(files.flat().filter(Boolean))];
+  const cols = Math.ceil(Math.sqrt(uniq.length)), rows = Math.ceil(uniq.length / cols);
+  const cv = document.createElement('canvas'); cv.width = cols * TS; cv.height = rows * TS;
+  const g = cv.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = false;
+  const slot = new Map(); let found = 0;
+  await Promise.all(uniq.map((f, k) => new Promise((res) => {
+    slot.set(f, k);
+    const im = new Image();
+    im.onload = () => {
+      const x = (k % cols) * TS, y = Math.floor(k / cols) * TS;
+      g.drawImage(im, 0, 0, im.width, im.width, x, y, TS, TS); // 1re image si la texture est animée
+      const t = TINT[f];
+      if (t) { const d = g.getImageData(x, y, TS, TS); for (let i = 0; i < d.data.length; i += 4) for (let c = 0; c < 3; c++) d.data[i + c] *= t[c] * 1.6; g.putImageData(d, x, y); }
+      found++; res();
+    };
+    im.onerror = () => { g.fillStyle = '#fff'; g.fillRect((k % cols) * TS, Math.floor(k / cols) * TS, TS, TS); res(); }; // blanc = couleur unie du bloc
+    im.src = `/api/mc/${f}.png`;
+  })));
+  const map = new THREE.CanvasTexture(cv);
+  map.colorSpace = THREE.SRGBColorSpace; map.flipY = false; map.magFilter = map.minFilter = THREE.NearestFilter; map.generateMipmaps = false;
+  return { map, cols, rows, slot, files, found };
+}
+async function ensureCatalog() {
+  if (!st.cat) { st.cat = await (await fetch('/api/catalog')).json(); st.off = new Set(st.cat.off); }
+  if (!st.atlas) st.atlas = await loadAtlas({ names: st.cat.names, tex: st.cat.tex });
+}
+
+/* ---------- visualisation des blocs (faces visibles, occlusion ambiante, escaliers et dalles) ---------- */
+const FACES = [
+  { n: [0, 1, 0], u: [0, 0, 1], v: [1, 0, 0], l: 1.0 }, { n: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1], l: 0.5 },
+  { n: [1, 0, 0], u: [0, 1, 0], v: [0, 0, 1], l: 0.82 }, { n: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0], l: 0.72 },
+  { n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0], l: 0.9 }, { n: [0, 0, -1], u: [0, 1, 0], v: [1, 0, 0], l: 0.66 },
+];
+const AO = [0.42, 0.62, 0.82, 1.0], SG = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+function buildVoxelMesh(meta, blocks, atlas, fast = false) {
+  const { w: W, h: H, l: L, names, rgb } = meta;
+  const idx = (x, y, z) => (y * L + z) * W + x;
+  // escaliers / dalles : sous-boîtes [x0,y0,z0,x1,y1,z1] ; seuls les blocs pleins cachent les faces voisines
+  const SB = { north: [0, .5, 0, 1, 1, .5], south: [0, .5, .5, 1, 1, 1], east: [.5, .5, 0, 1, 1, 1], west: [0, .5, 0, .5, 1, 1] };
+  const info = names.map((n) => { const m = /^([^\[]+)(?:\[(.*)\])?$/.exec(n), p = m[2] || '';
+    if (!p) return { full: true };
+    if (p.startsWith('type=')) return { full: false, boxes: [[0, 0, 0, 1, .5, 1]] };
+    return { full: false, boxes: [[0, 0, 0, 1, .5, 1], SB[/facing=(\w+)/.exec(p)[1]]] }; });
+  const isFull = new Uint8Array(names.length); info.forEach((d, i) => { isFull[i] = i && d.full ? 1 : 0; });
+  const solid = (x, y, z) => x >= 0 && x < W && y >= 0 && y < H && z >= 0 && z < L && isFull[blocks[idx(x, y, z)]] === 1;
+  const tmp = new THREE.Color();
+  const base = rgb.map((c) => { tmp.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace); return [tmp.r, tmp.g, tmp.b]; });
+  // tampons typés à croissance (des millions de sommets : pas de push sur des tableaux)
+  let cap = 1 << 18, nv = 0, ni = 0;
+  let P = new Float32Array(cap * 3), C = new Float32Array(cap * 3), U = new Float32Array(cap * 2), I = new Uint32Array(cap * 2);
+  const grow = () => { cap *= 2; const cp = (A, k) => { const B = new A.constructor(cap * k); B.set(A); return B; }; P = cp(P, 3); C = cp(C, 3); U = cp(U, 2); I = cp(I, 2); };
+  const addV = (x, y, z, r, g, b, u, v) => { if (nv >= cap) grow(); const k = nv++; P[3 * k] = x; P[3 * k + 1] = y; P[3 * k + 2] = z; C[3 * k] = r; C[3 * k + 1] = g; C[3 * k + 2] = b; U[2 * k] = u; U[2 * k + 1] = v; };
+  const addQuad = (a, b, c, d, e, f) => { if (ni + 6 > I.length) { const B = new Uint32Array(I.length * 2); B.set(I); I = B; } I[ni++] = a; I[ni++] = b; I[ni++] = c; I[ni++] = d; I[ni++] = e; I[ni++] = f; };
+  const E = 0.02, hw = W / 2, hl = L / 2;
+  const partial = (x, y, z, b) => {
+    const fl = atlas.files[b], col = atlas.found ? [1, 1, 1] : base[b];
+    for (const bx of info[b].boxes) for (const f of FACES) {
+      const [nx, ny, nz] = f.n;
+      const edge = nx === 1 ? bx[3] === 1 : nx === -1 ? bx[0] === 0 : ny === 1 ? bx[4] === 1 : ny === -1 ? bx[1] === 0 : nz === 1 ? bx[5] === 1 : bx[2] === 0;
+      if (edge && solid(x + nx, y + ny, z + nz)) continue;
+      const sl = atlas.slot.get(ny === 1 ? fl[0] : fl[1]), sc = sl % atlas.cols, sr = Math.floor(sl / atlas.cols), n0 = nv;
+      for (const [su, sv] of SG) {
+        const p = [0, 0, 0];
+        for (let a = 0; a < 3; a++) { const s = f.n[a] !== 0 ? f.n[a] : su * f.u[a] + sv * f.v[a]; p[a] = s > 0 ? bx[3 + a] : bx[a]; }
+        const tu = ny !== 0 ? p[0] : (nx !== 0 ? p[2] : p[0]), tv = ny !== 0 ? p[2] : p[1];
+        addV(x + p[0] - hw, y + p[1], z + p[2] - hl, col[0] * f.l, col[1] * f.l, col[2] * f.l,
+          (sc + E + tu * (1 - 2 * E)) / atlas.cols, (sr + E + (1 - tv) * (1 - 2 * E)) / atlas.rows);
+      }
+      addQuad(n0, n0 + 1, n0 + 2, n0, n0 + 2, n0 + 3);
+    }
+  };
+  const WL = W * L;
+  for (let y = 0; y < H; y++) for (let z = 0; z < L; z++) for (let x = 0; x < W; x++) {
+    const i = idx(x, y, z), b = blocks[i]; if (b === 0) continue;
+    if (!isFull[b]) { partial(x, y, z, b); continue; }
+    // case entièrement enterrée : aucune face visible
+    if (x > 0 && x < W - 1 && y > 0 && y < H - 1 && z > 0 && z < L - 1 &&
+        isFull[blocks[i - 1]] && isFull[blocks[i + 1]] && isFull[blocks[i - W]] && isFull[blocks[i + W]] && isFull[blocks[i - WL]] && isFull[blocks[i + WL]]) continue;
+    const c = atlas.found ? [1, 1, 1] : base[b];
+    const fl = atlas.files[b];
+    for (const f of FACES) {
+      const [nx, ny, nz] = f.n; if (solid(x + nx, y + ny, z + nz)) continue;
+      const ao0 = [3, 3, 3, 3]; // fast : sans occlusion ambiante (aperçu pendant la rotation)
+      if (!fast) for (let k = 0; k < 4; k++) {
+        const su = SG[k][0], sv = SG[k][1];
+        const s1 = solid(x + nx + su * f.u[0], y + ny + su * f.u[1], z + nz + su * f.u[2]);
+        const s2 = solid(x + nx + sv * f.v[0], y + ny + sv * f.v[1], z + nz + sv * f.v[2]);
+        const cr = solid(x + nx + su * f.u[0] + sv * f.v[0], y + ny + su * f.u[1] + sv * f.v[1], z + nz + su * f.u[2] + sv * f.v[2]);
+        ao0[k] = s1 && s2 ? 0 : 3 - (s1 + s2 + cr);
+      }
+      const sl = atlas.slot.get(ny === 1 ? fl[0] : fl[1]), sc = sl % atlas.cols, sr = Math.floor(sl / atlas.cols), sw = Math.abs(f.u[1]) === 1, n0 = nv;
+      for (let k = 0; k < 4; k++) {
+        const su = SG[k][0], sv = SG[k][1];
+        const tu = ((sw ? sv : su) + 1) / 2, tv = ((sw ? su : sv) + 1) / 2, q = f.l * AO[ao0[k]];
+        addV(x + 0.5 + 0.5 * nx + 0.5 * (su * f.u[0] + sv * f.v[0]) - hw, y + 0.5 + 0.5 * ny + 0.5 * (su * f.u[1] + sv * f.v[1]), z + 0.5 + 0.5 * nz + 0.5 * (su * f.u[2] + sv * f.v[2]) - hl,
+          c[0] * q, c[1] * q, c[2] * q, (sc + E + tu * (1 - 2 * E)) / atlas.cols, (sr + E + (1 - tv) * (1 - 2 * E)) / atlas.rows);
+      }
+      if (ao0[0] + ao0[2] > ao0[1] + ao0[3]) addQuad(n0, n0 + 1, n0 + 2, n0, n0 + 2, n0 + 3); else addQuad(n0 + 1, n0 + 2, n0 + 3, n0 + 1, n0 + 3, n0);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P.subarray(0, nv * 3), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(C.subarray(0, nv * 3), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(U.subarray(0, nv * 2), 2));
+  g.setIndex(new THREE.BufferAttribute(I.subarray(0, ni), 1));
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, map: atlas.found ? atlas.map : null }));
+}
+function rebuildBlocks(fast = false) {
+  if (st.blockMesh) { scene.remove(st.blockMesh); st.blockMesh.geometry.dispose(); }
+  st.blockMesh = buildVoxelMesh({ w: st.W, h: st.H, l: st.L, names: st.cat.names, rgb: st.cat.rgb }, st.vox, st.atlas, fast);
+  scene.add(st.blockMesh);
+}
+
+/* ---------- maquette source, tuile par tuile ---------- */
+function disposeGroup(o) { o.parent?.remove(o); o.traverse((c) => { if (c.geometry) c.geometry.dispose(); if (c.material) { c.material.map?.dispose(); c.material.dispose(); } }); }
+const getTex = (id) => {
+  if (!st.texCache.has(id)) st.texCache.set(id, new Promise((res) => new THREE.TextureLoader().load(`/api/tex/${id}.jpg`, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; res(t); }, undefined, () => res(null))));
+  return st.texCache.get(id);
+};
+async function loadSourceTile(i) {
+  const { W, L } = st;
+  const planes = [new THREE.Plane(new THREE.Vector3(1, 0, 0), W / 2), new THREE.Plane(new THREE.Vector3(-1, 0, 0), W / 2),
+                  new THREE.Plane(new THREE.Vector3(0, 0, 1), L / 2), new THREE.Plane(new THREE.Vector3(0, 0, -1), L / 2)];
+  const buf = await (await fetch(`/api/mesh/${i}.bin`)).arrayBuffer();
+  const group = new THREE.Group();
+  const dv = new DataView(buf); let off = 0;
+  const nm = dv.getUint32(off, true); off += 4;
+  for (let m = 0; m < nm; m++) {
+    const tex = dv.getInt32(off, true), nv = dv.getUint32(off + 4, true), ni = dv.getUint32(off + 8, true); off += 12;
+    const pos = new Float32Array(buf, off, nv * 3); off += nv * 12;
+    const uv = new Float32Array(buf, off, nv * 2); off += nv * 8;
+    const ind = new Uint32Array(buf, off, ni); off += ni * 4;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(ind, 1));
+    const map = tex >= 0 ? await getTex(tex) : null;
+    group.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map, color: map ? 0xffffff : 0x808080, side: THREE.DoubleSide, clippingPlanes: planes })));
+  }
+  group.position.set(-W / 2, 0, -L / 2);
+  group.visible = st.compare || !st.applied.has(i); // tuile déjà en blocs : cachée pendant la génération
+  st.tileGroups[i] = group; sourceGroup.add(group);
+}
+
+/* ---------- caméra ---------- */
+const home = { pos: new THREE.Vector3(), target: new THREE.Vector3() };
+let anim = null;
+function goTo(view, ms = 700) {
+  if (!ms) { camera.position.copy(view.pos); controls.target.copy(view.target); controls.update(); return; }
+  anim = { p0: camera.position.clone(), t0: controls.target.clone(), p1: view.pos.clone(), t1: view.target.clone(), start: performance.now(), ms };
+}
+canvas.addEventListener('pointerdown', () => { anim = null; });
+function setupFrame(f) {
+  st.W = f.w; st.H = f.h; st.L = f.l; st.vox = new Uint16Array(f.w * f.h * f.l);
+  const span = Math.max(f.w, f.l);
+  home.target.set(0, f.h * 0.25, 0); home.pos.set(span * 0.55, span * 0.5, span * 0.7);
+  camera.far = span * 14; camera.updateProjectionMatrix(); controls.minDistance = 8; controls.maxDistance = span * 4;
+  goTo(home, 0); st.framed = true; $('empty').style.display = 'none';
+}
+
+/* ---------- génération : la maquette apparaît, puis chaque tuile est remplacée par ses blocs ---------- */
+// volumes creux : n (u32), n indices (u32), n codes (u16) ; seules les cases non vides sont transmises
+function sparseAt(buf, off) { const n = new Uint32Array(buf, off, 1)[0]; return { n, idx: new Uint32Array(buf, off + 4, n), codes: new Uint16Array(buf, off + 4 + 4 * n, n) }; }
+function denseFromSparse(buf, size) {
+  const { n, idx, codes } = sparseAt(buf, 0), out = new Uint16Array(size);
+  for (let k = 0; k < n; k++) out[idx[k]] = codes[k];
+  return out;
+}
+function applyChunk(buf) {
+  const [x0, y0, z0, nx, ny, nz] = new Int32Array(buf, 0, 6), { n, idx, codes } = sparseAt(buf, 24), { W, L, vox } = st;
+  for (let k = 0; k < n; k++) {
+    const i = idx[k], x = i % nx, z = Math.floor(i / nx) % nz, y = Math.floor(i / (nx * nz));
+    vox[((y0 + y) * L + z0 + z) * W + x0 + x] = codes[k];
+  }
+}
+async function poll() {
+  let s;
+  try { s = await (await fetch('/api/status')).json(); } catch (e) { setTimeout(poll, 800); return; }
+  $('bar').style.width = Math.round(100 * s.progress) + '%';
+  $('ptxt').textContent = s.text;
+  $('log').textContent = s.log.slice(-6).join('\n'); $('log').scrollTop = 1e6;
+  try {
+    if (s.frame && s.frame.w && !st.framed) { await ensureCatalog(); setupFrame(s.frame); }
+    if (st.framed && s.state !== 'idle') {
+      for (const i of s.meshes_ready) if (!st.loaded.has(i)) { st.loaded.add(i); loadSourceTile(i).catch(console.error); }
+      let dirty = false;
+      for (const i of s.chunks_ready) if (!st.applied.has(i)) {
+        st.applied.add(i);
+        applyChunk(await (await fetch(`/api/chunk/${i}.bin`)).arrayBuffer());
+        if (st.tileGroups[i]) st.tileGroups[i].visible = false;
+        dirty = true;
+      }
+      if (dirty && s.state === 'running') rebuildBlocks();
+    }
+  } catch (e) { console.error(e); }
+  if (s.state === 'running') { setTimeout(poll, 400); return; }
+  $('go').disabled = false;
+  if (s.state === 'error') { showError(s.error); return; }
+  if (s.state === 'done') { $('progress').hidden = true; await loadZone(); }
+}
+
+function fillInfo(meta) {
+  const total = meta.counts.reduce((a, c, i) => a + (i ? c[1] : 0), 0);
+  const shapes = meta.counts.reduce((a, c) => a + (c[0].includes('[') ? c[1] : 0), 0);
+  $('i-coord').textContent = `${meta.lat.toFixed(5)}, ${meta.lon.toFixed(5)}`; $('i-rad').textContent = meta.radius + ' m';
+  $('i-dim').textContent = `${meta.w} × ${meta.h} × ${meta.l}`; $('i-blocks').textContent = nf.format(total);
+  $('i-types').textContent = new Set(meta.counts.slice(1).map((c) => c[0].split('[')[0])).size; $('i-shapes').textContent = nf.format(shapes);
+  $('i-tiles').textContent = meta.tiles.join(', '); $('i-crop').textContent = meta.crop;
+}
+async function loadZone() {
+  $('busy').classList.add('on');
+  try {
+    await ensureCatalog();
+    const meta = await (await fetch('/api/meta')).json(); st.meta = meta;
+    const buf = await (await fetch('/api/vox.bin')).arrayBuffer();
+    st.vox = null; // libère le volume de l'aperçu progressif avant d'allouer le final
+    const vox = denseFromSparse(buf, meta.w * meta.h * meta.l);
+    if (!st.framed) setupFrame({ w: meta.w, h: meta.h, l: meta.l });
+    st.W = meta.w; st.H = meta.h; st.L = meta.l; st.vox = vox;
+    st.appliedAngle = meta.angle || 0; $('angle').value = st.appliedAngle; syncLabels(); sourceGroup.rotation.y = st.appliedAngle * Math.PI / 180;
+    await new Promise((r) => setTimeout(r, 30));
+    rebuildBlocks();
+    st.compare = true; $('split').hidden = false;
+    for (const g of st.tileGroups) if (g) g.visible = true;
+    for (let i = 0; i < meta.meshes; i++) if (!st.loaded.has(i)) { st.loaded.add(i); loadSourceTile(i).catch(console.error); }
+    fillInfo(meta);
+    $('after').hidden = false;
+  } catch (e) { console.error(e); showError('Impossible d\'afficher la zone : ' + e.message); }
+  $('busy').classList.remove('on');
+}
+
+$('dl').addEventListener('click', async () => {
+  const r = await fetch('/api/save', { method: 'POST' }), j = await r.json();
+  $('saved').hidden = false; $('saved').textContent = r.ok ? 'Enregistré : ' + j.path : (j.error || 'Erreur');
+});
+
+/* ---------- détails : cases d'inventaire, un clic retire / remet un bloc ---------- */
+let tab = 'used';
+function counts() {
+  const m = new Map();
+  if (st.meta) for (const [n, c] of st.meta.counts.slice(1)) { const b = n.split('[')[0]; m.set(b, (m.get(b) || 0) + c); }
+  return m;
+}
+const short = (c) => c >= 1e6 ? (c / 1e6).toFixed(1).replace('.0', '') + 'M' : c >= 1e3 ? (c / 1e3).toFixed(1).replace('.0', '') + 'k' : String(c);
+function renderGrid() {
+  const cnt = counts(), q = $('q').value.trim().toLowerCase();
+  let list = st.cat.entries.map((e) => ({ ...e, n: cnt.get(e.name) || 0 }));
+  if (tab === 'used') list = list.filter((e) => e.n > 0);
+  if (q) list = list.filter((e) => e.name.includes(q));
+  list.sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+  const frag = document.createDocumentFragment();
+  for (const e of list) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'slot' + (st.off.has(e.name) ? ' off' : '');
+    b.setAttribute('aria-pressed', String(!st.off.has(e.name))); b.dataset.name = e.name;
+    b.title = `${e.name} (${e.kind})${e.n ? ' : ' + nf.format(e.n) + ' posés' : ''}`;
+    const side = st.cat.tex[e.name]?.[1] || e.name, im = new Image();
+    im.src = `/api/mc/${side}.png`; im.alt = '';
+    im.onerror = () => { const d = document.createElement('div'); d.className = 'sw'; d.style.background = `rgb(${e.rgb.join(',')})`; im.replaceWith(d); };
+    b.append(im);
+    if (e.n) { const s = document.createElement('span'); s.className = 'n'; s.textContent = short(e.n); b.append(s); }
+    frag.append(b);
+  }
+  $('grid').replaceChildren(frag);
+  if (!list.length) $('grid').textContent = tab === 'used' ? 'Aucun bloc utilisé : génère une zone d\'abord.' : 'Aucun résultat.';
+}
+let saveT = null;
+function saveOff() { clearTimeout(saveT); saveT = setTimeout(() => fetch('/api/disabled', { method: 'POST', body: JSON.stringify([...st.off]) }), 150); }
+$('grid').addEventListener('click', (e) => {
+  const b = e.target.closest('.slot'); if (!b) return;
+  const n = b.dataset.name; st.off.has(n) ? st.off.delete(n) : st.off.add(n);
+  b.classList.toggle('off', st.off.has(n)); b.setAttribute('aria-pressed', String(!st.off.has(n)));
+  $('tip').textContent = st.off.size ? `${st.off.size} bloc(s) retiré(s) du catalogue. Régénère pour les remplacer.` : 'Aucun bloc retiré.';
+  saveOff();
+});
+$('grid').addEventListener('mouseover', (e) => { const b = e.target.closest('.slot'); if (b) $('tip').textContent = b.title + (st.off.has(b.dataset.name) ? ' — retiré' : ''); });
+function setTab(t) { tab = t; $('t-used').setAttribute('aria-pressed', String(t === 'used')); $('t-all').setAttribute('aria-pressed', String(t === 'all')); renderGrid(); }
+$('t-used').addEventListener('click', () => setTab('used')); $('t-all').addEventListener('click', () => setTab('all'));
+$('q').addEventListener('input', renderGrid);
+$('b-reset').addEventListener('click', () => { st.off.clear(); saveOff(); renderGrid(); $('tip').textContent = 'Tous les blocs sont remis.'; });
+$('b-blocks').addEventListener('click', async () => { await ensureCatalog(); setTab(st.meta ? 'used' : 'all'); $('dlg-blocks').showModal(); });
+$('b-regen').addEventListener('click', () => { $('dlg-blocks').close(); generate(); });
+$('b-info').addEventListener('click', () => $('dlg-info').showModal());
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
+
+/* ---------- barre de comparaison : à gauche le schématique, à droite le réel ---------- */
+const sp = $('split'); let drag = false;
+sp.addEventListener('pointerdown', (e) => { drag = true; sp.setPointerCapture(e.pointerId); });
+sp.addEventListener('pointermove', (e) => { if (!drag) return; st.split = Math.min(0.98, Math.max(0.02, e.clientX / innerWidth)); sp.style.left = st.split * 100 + '%'; });
+sp.addEventListener('pointerup', () => { drag = false; });
+
+renderer.setAnimationLoop((now) => {
+  if (anim) { let k = Math.min(1, (now - anim.start) / anim.ms); k = k * k * (3 - 2 * k); camera.position.lerpVectors(anim.p0, anim.p1, k); controls.target.lerpVectors(anim.t0, anim.t1, k); if (k >= 1) anim = null; }
+  controls.update();
+  const w = innerWidth, h = innerHeight;
+  if (st.compare && st.blockMesh) {
+    const x = Math.round(w * st.split);
+    renderer.setScissorTest(true);
+    st.blockMesh.visible = true; sourceGroup.visible = false; renderer.setScissor(0, 0, x, h); renderer.render(scene, camera);
+    st.blockMesh.visible = false; sourceGroup.visible = true; renderer.setScissor(x, 0, w - x, h); renderer.render(scene, camera);
+    renderer.setScissorTest(false);
+  } else {
+    if (st.blockMesh) st.blockMesh.visible = true; sourceGroup.visible = true;
+    renderer.render(scene, camera);
+  }
+});
+
+// reprise : une génération est peut-être en cours, ou une zone déjà prête
+(async () => {
+  const s = await (await fetch('/api/status')).json();
+  if (s.state === 'running') { $('go').disabled = true; $('progress').hidden = false; poll(); }
+  else if (s.state === 'done') { $('empty').style.display = 'none'; await loadZone(); }
+})();
+</script>
+</body>
+</html>

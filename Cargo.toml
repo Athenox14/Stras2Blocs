@@ -5,7 +5,7 @@ edition = "2021"
 description = "Photomaillage 3D de Strasbourg -> schematic Minecraft 1:1, avec visualiseur"
 
 [dependencies]
-ureq = { version = "2", default-features = false, features = ["native-tls"] }
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
 native-tls = "0.2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 flate2 = "1"
